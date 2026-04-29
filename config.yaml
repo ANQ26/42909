@@ -1,0 +1,237 @@
+# 工业缺陷检测系统配置文件 V2
+# 优化版配置，适配懒加载、特征筛选、边缘部署
+
+version: '2.0.0'
+
+# 预处理配置
+preprocess:
+  image_size: [512, 512]
+  interpolation: 'bilinear'
+  illumination_compensation: true
+  illumination_method: 'clahe'
+  clahe_clip_limit: 2.0
+  clahe_grid_size: [8, 8]
+  gamma_value: 1.0
+  normalize: true
+  mean: [0.485, 0.456, 0.406]
+  std: [0.229, 0.224, 0.225]
+  denoise: false
+  denoise_kernel_size: 3
+
+# 数据配置
+data:
+  train_path: 'data/train'
+  val_path: 'data/val'
+  test_path: 'data/test'
+  classes: ['normal', 'scratch', 'crack']
+  batch_size: 32
+  num_workers: 0
+
+# 数据增强配置
+augmentation:
+  enabled: true
+  random_seed: 42
+  rotate_enabled: true
+  rotate_range: [-15.0, 15.0]
+  flip_enabled: true
+  horizontal_flip: true
+  vertical_flip: true
+  brightness_enabled: true
+  brightness_range: [0.8, 1.2]
+  contrast_enabled: true
+  contrast_range: [0.8, 1.2]
+  noise_enabled: false
+  noise_std: 10.0
+  blur_enabled: false
+  blur_kernel_range: [3, 5]
+
+# SUSAN算子配置
+susan:
+  radius: 5
+  base_threshold: 27
+  adaptive_ratio: 0.15
+  geometry_threshold: 0.75
+  lbp_weight: 0.3
+  use_adaptive_threshold: true
+  multi_scale_detection: true
+  scales: [3, 5, 7]
+  nms_enabled: true
+
+# LBP配置
+lbp:
+  radius: 2
+  points: 16
+  use_uniform_pattern: true
+  hist_bins: 256
+  normalize_hist: true
+  compute_texture_map: true
+
+# 特征提取配置
+feature:
+  edge_features_enabled: true
+  lbp_features_enabled: true
+  statistical_features_enabled: true
+  glcm_enabled: true
+  orientation_bins: 16
+  glcm_distances: [1, 2]
+  glcm_angles: [0.0, 0.785, 1.571, 2.356]
+  feature_selection_enabled: true
+  selection_method: 'variance'
+  variance_threshold: 1.0e-5
+  correlation_threshold: 0.95
+  use_pca: false
+  pca_components: null
+  pca_variance_ratio: 0.95
+
+# LightGBM配置
+lightgbm:
+  objective: 'multiclass'
+  num_class: 3
+  learning_rate: 0.05
+  n_estimators: 200
+  max_depth: 7
+  num_leaves: 31
+  min_data_in_leaf: 20
+  subsample: 0.8
+  colsample_bytree: 0.8
+  reg_alpha: 0.1
+  reg_lambda: 0.1
+  random_state: 42
+  early_stopping_rounds: 20
+  validation_fraction: 0.2
+  boosting_type: 'gbdt'
+  verbosity: -1
+  use_gpu: false
+  device: 'cpu'
+
+# Stacking集成配置
+stacking:
+  enabled: true
+  cv_folds: 5
+  random_state: 42
+  use_probabilities: true
+  shuffle: true
+  base_models:
+    - name: 'lightgbm_1'
+      type: 'lightgbm'
+      params:
+        learning_rate: 0.05
+        max_depth: 7
+        num_leaves: 31
+    - name: 'lightgbm_2'
+      type: 'lightgbm'
+      params:
+        learning_rate: 0.03
+        max_depth: 9
+        num_leaves: 63
+    - name: 'random_forest'
+      type: 'random_forest'
+      params:
+        n_estimators: 100
+        max_depth: 10
+    - name: 'svm'
+      type: 'svm'
+      params:
+        C: 1.0
+        kernel: 'rbf'
+        probability: true
+  meta_model:
+    type: 'logistic_regression'
+    params:
+      max_iter: 500
+      multi_class: 'auto'
+
+# 边缘AI配置
+edge_ai:
+  engine: 'onnx'
+  model_path: 'models/edge'
+  batch_size: 1
+  quantization:
+    enabled: true
+    type: 'int8'
+    calibration_samples: 100
+  optimization:
+    enabled: true
+    level: 'O3'
+    fuse_operations: true
+  input_shape: [1, 512, 512, 3]
+  providers:
+    - 'CPUExecutionProvider'
+
+# 日志配置
+logging:
+  level: 'INFO'
+  file: 'logs/detection.log'
+  format: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+  max_size: 10485760
+  backup_count: 5
+
+# 工件预设配置
+workpiece_configs:
+  bearing:
+    name: 'bearing'
+    description: '轴承缺陷检测配置'
+    defect_types: ['normal', 'scratch', 'crack', 'dent']
+    expected_size_range: [1.0, 30.0]
+    preprocess:
+      image_size: [512, 512]
+      illumination_compensation: true
+      illumination_method: 'clahe'
+    susan:
+      radius: 5
+      base_threshold: 25
+    lbp:
+      radius: 2
+      points: 16
+    feature:
+      edge_features_enabled: true
+      lbp_features_enabled: true
+      statistical_features_enabled: true
+    augmentation:
+      enabled: true
+      rotate_range: [-10.0, 10.0]
+  
+  precision_component:
+    name: 'precision_component'
+    description: '精密元器件检测配置'
+    defect_types: ['normal', 'scratch', 'crack', 'stain']
+    expected_size_range: [0.1, 10.0]
+    preprocess:
+      image_size: [640, 640]
+      illumination_compensation: true
+      illumination_method: 'hist_eq'
+    susan:
+      radius: 3
+      base_threshold: 20
+      multi_scale_detection: true
+      scales: [2, 3, 5]
+    lbp:
+      radius: 1
+      points: 8
+    feature:
+      edge_features_enabled: true
+      lbp_features_enabled: true
+      statistical_features_enabled: true
+      glcm_enabled: true
+  
+  metal_surface:
+    name: 'metal_surface'
+    description: '金属表面检测配置'
+    defect_types: ['normal', 'scratch', 'crack', 'corrosion']
+    expected_size_range: [0.5, 50.0]
+    preprocess:
+      image_size: [512, 512]
+      illumination_compensation: true
+      illumination_method: 'gamma'
+      gamma_value: 0.8
+    susan:
+      radius: 7
+      base_threshold: 30
+    lbp:
+      radius: 3
+      points: 24
+    feature:
+      edge_features_enabled: true
+      lbp_features_enabled: true
+      statistical_features_enabled: true
+      feature_selection_enabled: true
