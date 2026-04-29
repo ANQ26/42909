@@ -1,0 +1,211 @@
+# 工业缺陷检测系统配置文件
+
+# 数据配置
+data:
+  # 图像尺寸
+  image_size: [512, 512]
+  # 训练数据路径
+  train_path: 'data/train'
+  # 验证数据路径
+  val_path: 'data/val'
+  # 测试数据路径
+  test_path: 'data/test'
+  # 类别
+  classes: ['normal', 'scratch', 'crack']
+  # 数据增强
+  augmentation:
+    enabled: true
+    rotate: true
+    flip: true
+    brightness: true
+    contrast: true
+
+# SUSAN算子配置
+susan:
+  # 圆形掩模半径
+  radius: 5
+  # 初始阈值（自适应）
+  threshold: 27
+  # 自适应阈值系数
+  adaptive_ratio: 0.15
+  # 几何阈值（USAN面积比例）
+  geometry_threshold: 0.75
+  # LBP融合权重
+  lbp_weight: 0.3
+  # LBP半径
+  lbp_radius: 2
+  # LBP邻居点数
+  lbp_points: 16
+  # 光照补偿
+  illumination_compensation:
+    enabled: true
+    method: 'clahe'  # 'clahe', 'hist_eq', 'gamma'
+    clip_limit: 2.0
+    grid_size: [8, 8]
+
+# 特征提取配置
+feature:
+  # 边缘特征
+  edge_features:
+    enabled: true
+    # 边缘方向直方图bins
+    orientation_bins: 16
+    # 边缘长度统计
+    length_stats: true
+    # 边缘密度
+    density: true
+  
+  # LBP纹理特征
+  lbp_features:
+    enabled: true
+    # 直方图bins
+    hist_bins: 256
+    # 归一化
+    normalize: true
+  
+  # 统计特征
+  statistical_features:
+    enabled: true
+    # 均值、方差、偏度、峰度
+    moments: true
+    # 灰度共生矩阵
+    glcm: true
+    # GLCM距离
+    glcm_distances: [1, 2]
+    # GLCM角度
+    glcm_angles: [0, np.pi/4, np.pi/2, 3*np.pi/4]
+
+# LightGBM配置
+lightgbm:
+  # 任务类型
+  objective: 'multiclass'
+  # 类别数
+  num_class: 3
+  # 学习率
+  learning_rate: 0.05
+  # 树的数量
+  n_estimators: 200
+  # 最大深度
+  max_depth: 7
+  # 叶子节点数
+  num_leaves: 31
+  # 最小样本数
+  min_data_in_leaf: 20
+  # 子样本比例
+  subsample: 0.8
+  # 列样本比例
+  colsample_bytree: 0.8
+  # L1正则化
+  reg_alpha: 0.1
+  # L2正则化
+  reg_lambda: 0.1
+  # 随机种子
+  random_state: 42
+  # 早停
+  early_stopping_rounds: 20
+  # 验证比例
+  validation_fraction: 0.2
+
+# Stacking集成配置
+stacking:
+  enabled: true
+  # 基模型
+  base_models:
+    - name: 'lightgbm_1'
+      type: 'lightgbm'
+      params:
+        learning_rate: 0.05
+        max_depth: 7
+        num_leaves: 31
+    - name: 'lightgbm_2'
+      type: 'lightgbm'
+      params:
+        learning_rate: 0.03
+        max_depth: 9
+        num_leaves: 63
+    - name: 'random_forest'
+      type: 'random_forest'
+      params:
+        n_estimators: 100
+        max_depth: 10
+    - name: 'svm'
+      type: 'svm'
+      params:
+        C: 1.0
+        kernel: 'rbf'
+        probability: true
+  
+  # 元模型
+  meta_model:
+    type: 'logistic_regression'
+    params:
+      max_iter: 500
+      multi_class: 'auto'
+  
+  # 交叉验证折数
+  cv_folds: 5
+
+# 边缘AI配置
+edge_ai:
+  # 推理引擎
+  engine: 'onnx'  # 'onnx', 'tensorrt', 'tflite'
+  # 模型路径
+  model_path: 'models/edge'
+  # 批处理大小
+  batch_size: 1
+  # 量化
+  quantization:
+    enabled: true
+    type: 'int8'
+  # 性能优化
+  optimization:
+    enabled: true
+    level: 'O3'
+
+# 训练配置
+training:
+  # 批次大小
+  batch_size: 32
+  # 训练轮数
+  epochs: 100
+  # 优化器
+  optimizer: 'adam'
+  # 学习率
+  lr: 0.001
+  # 学习率衰减
+  lr_scheduler:
+    enabled: true
+    type: 'reduce_on_plateau'
+    patience: 5
+    factor: 0.5
+  # 早停
+  early_stopping:
+    enabled: true
+    patience: 15
+
+# 推理配置
+inference:
+  # 置信度阈值
+  confidence_threshold: 0.5
+  # NMS阈值
+  nms_threshold: 0.4
+  # 输出格式
+  output_format: 'json'  # 'json', 'txt', 'visual'
+  # 可视化输出
+  visualize:
+    enabled: true
+    draw_boxes: true
+    draw_labels: true
+    draw_scores: true
+    color_map:
+      normal: [0, 255, 0]
+      scratch: [0, 255, 255]
+      crack: [255, 0, 0]
+
+# 日志配置
+logging:
+  level: 'INFO'
+  file: 'logs/detection.log'
+  format: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+  max_size: 10485760
+  backup_count: 5
